@@ -1,3 +1,306 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>General Rehearsal</title><style>body{font:18px system-ui;background:#101827;color:#eef4ff;max-width:680px;margin:auto;padding:22px}button,input,select,textarea{font:inherit;padding:12px;border-radius:9px;margin:5px 0;max-width:100%;box-sizing:border-box}button{background:#cce2ff;color:#102039;border:0}textarea{width:100%;height:110px}section{background:#202e43;padding:18px;border-radius:12px;margin:15px 0}small{color:#c1cde0}label{display:block}#cue{white-space:pre-wrap}</style><h1>General Rehearsal</h1><p>Exact scripted dialogue, no improvisation.</p><label>Load numbered transcript <input type="file" id="file" accept=".txt,text/plain"></label><details><summary>Or paste transcript</summary><textarea id="raw" placeholder="001. BARRY: ..."></textarea><button id="load">Load text</button></details><label>Your role <select id="role"></select></label><label>Start at line <input id="num" type="number" min="1" value="1"></label><label>Pause after speaking (seconds) <input id="delay" type="number" min="0.5" max="8" step="0.5" value="1.5"></label><button id="start">Start / jump to line</button> <button id="stop">Stop</button><section><div id="status" aria-live="polite">Load your transcript to begin.</div><p id="cue"></p><button id="next">Next / finished speaking</button> <button id="repeat">Repeat last partner line</button></section><small>Automatic mode uses microphone sound detection, not speech recognition. It advances after speech followed by silence. Background noise or long pauses can trigger it early. Keep Safari open. Your script stays in this page's memory and is not uploaded.</small><script>
-let lines=[],i=0,active=false,stream,ctx,analyser,frame,last=null,heard=false,quiet=0,playing=false,epoch=0;const $=id=>document.getElementById(id),status=s=>$('status').textContent=s;function load(t){stop();lines=t.split(/\r?\n/).map(s=>s.match(/^\s*(\d+)\.?\s+([A-Z][A-Z ]*?)(?:\s*\([^)]*\))?\s*:\s*(.*)$/)).filter(Boolean).map(m=>({n:+m[1],role:m[2].trim(),text:m[3].replace(/\([^)]*\)/g,'').replace(/\s+/g,' ').trim()}));$('role').replaceChildren(...[...new Set(lines.map(l=>l.role))].map(r=>new Option(r,r)));status(lines.length?`${lines.length} numbered lines loaded.`:'No numbered dialogue found.');$('cue').textContent='';} $('file').onchange=async e=>{if(e.target.files[0])load(await e.target.files[0].text())};$('load').onclick=()=>load($('raw').value);function stop(){epoch++;active=false;playing=false;cancelAnimationFrame(frame);speechSynthesis.cancel();if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(ctx)ctx.close().catch(()=>{});ctx=null;status('Stopped.');}function speak(l,done){playing=true;last=l;const token=epoch,u=new SpeechSynthesisUtterance(l.text);u.lang='en-US';u.onend=u.onerror=()=>{if(token!==epoch)return;playing=false;done()};speechSynthesis.speak(u)}function advance(){if(!active)return;if(i>=lines.length){status('End of scene.');$('cue').textContent='';return}const l=lines[i];$('num').value=l.n;$('cue').textContent=`${l.n}. ${l.role}: ${l.text}`;if(l.role===$('role').value){heard=false;quiet=0;status('Your turn — speak your line.');}else{status('Partner speaking…');i++;speak(l,advance)}}function next(){if(!active||playing||i>=lines.length)return;i++;advance()}$('next').onclick=next;$('repeat').onclick=()=>{if(active&&!playing&&last)speak(last,()=>{heard=false;quiet=0;status('Your turn.');})};function monitor(){if(!active||!analyser)return;const a=new Float32Array(analyser.fftSize);analyser.getFloatTimeDomainData(a);let rms=Math.sqrt(a.reduce((s,v)=>s+v*v,0)/a.length);if(!playing&&i<lines.length&&lines[i].role===$('role').value){if(rms>0.025){heard=true;quiet=0}else if(heard){if(!quiet)quiet=performance.now();if(performance.now()-quiet>=1000*(+$('delay').value||1.5)){heard=false;quiet=0;next()}}}frame=requestAnimationFrame(monitor)}$('start').onclick=async()=>{if(!lines.length){status('Load a transcript first.');return}const n=+$('num').value;stop();i=lines.findIndex(l=>l.n===n);if(i<0){status('Line not found.');return}active=true;const token=epoch;try{ctx=new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();const s=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});if(token!==epoch){s.getTracks().forEach(t=>t.stop());return}stream=s;analyser=ctx.createAnalyser();analyser.fftSize=1024;ctx.createMediaStreamSource(stream).connect(analyser);monitor()}catch(e){if(token!==epoch)return;alert('Microphone unavailable. Use the Next button.')}advance()};$('stop').onclick=stop;
-</script></html>
+
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>General Rehearsal</title>
+<style>
+body{font:18px system-ui;background:#101827;color:#eef4ff;max-width:680px;margin:auto;padding:22px}
+button,input,select,textarea{font:inherit;padding:12px;border-radius:9px;margin:5px 0;max-width:100%;box-sizing:border-box}
+button{background:#cce2ff;color:#102039;border:0}
+textarea{width:100%;height:110px}
+section{background:#202e43;padding:18px;border-radius:12px;margin:15px 0}
+small{color:#c1cde0}
+label{display:block}
+#cue{white-space:pre-wrap}
+#voice{width:100%}
+</style>
+
+<h1>General Rehearsal</h1>
+<p>Exact scripted dialogue, no improvisation.</p>
+
+<label>Load numbered transcript
+<input type="file" id="file" accept=".txt,text/plain">
+</label>
+
+<details>
+<summary>Or paste transcript</summary>
+<textarea id="raw" placeholder="001. BARRY: ..."></textarea>
+<button id="load">Load text</button>
+</details>
+
+<label>Your role
+<select id="role"></select>
+</label>
+
+<label>Partner voice
+<select id="voice">
+<option value="">Default voice</option>
+</select>
+</label>
+
+<button id="preview">Preview Voice</button>
+
+<label>Start at line
+<input id="num" type="number" min="1" value="1">
+</label>
+
+<label>Pause after speaking (seconds)
+<input id="delay" type="number" min="0.5" max="8" step="0.5" value="1.5">
+</label>
+
+<button id="start">Start / jump to line</button>
+<button id="stop">Stop</button>
+
+<section>
+<div id="status" aria-live="polite">Load your transcript to begin.</div>
+<p id="cue"></p>
+<button id="next">Next / finished speaking</button>
+<button id="repeat">Repeat last partner line</button>
+</section>
+
+<small>Automatic mode uses microphone sound detection, not speech recognition. It advances after speech followed by silence. Background noise or long pauses can trigger it early. Keep the browser open. Your script stays in this page's memory and is not uploaded.</small>
+
+<script>
+let lines=[],i=0,active=false,stream,ctx,analyser,frame,last=null,heard=false,quiet=0,playing=false,epoch=0;
+
+const $=id=>document.getElementById(id),
+status=s=>$('status').textContent=s;
+
+let voices=[];
+let previewing=false;
+
+function loadVoices(){
+  const selected=$('voice').value;
+  voices=speechSynthesis.getVoices().sort((a,b)=>{
+    return Number(!a.lang.startsWith('en'))-
+    Number(!b.lang.startsWith('en')) ||
+    a.name.localeCompare(b.name);
+  });
+
+  $('voice').replaceChildren(
+    new Option('Default voice',''),
+    ...voices.map(v=>new Option(
+      `${v.name} (${v.lang})`,v.voiceURI
+    ))
+  );
+
+  if(voices.some(v=>v.voiceURI===selected)){
+    $('voice').value=selected;
+  }
+}
+
+loadVoices();
+speechSynthesis.addEventListener('voiceschanged',loadVoices);
+
+function applyVoice(u){
+  const v=voices.find(v=>v.voiceURI===$('voice').value);
+  if(v){
+    u.voice=v;
+    u.lang=v.lang;
+  }else{
+    u.lang='en-US';
+  }
+}
+
+$('preview').onclick=()=>{
+  if(active){
+    alert('Stop the rehearsal before previewing a voice.');
+    return;
+  }
+  speechSynthesis.cancel();
+  previewing=true;
+  const u=new SpeechSynthesisUtterance(
+    'It is so nice to finally meet you face to face. How are you this evening?'
+  );
+  applyVoice(u);
+  u.onend=u.onerror=()=>{previewing=false};
+  speechSynthesis.speak(u);
+};
+
+function load(t){
+  stop();
+  lines=t.split(/\r?\n/)
+  .map(s=>s.match(/^\s*(\d+)\.?\s+([A-Z][A-Z ]*?)(?:\s*\([^)]*\))?\s*:\s*(.*)$/))
+  .filter(Boolean)
+  .map(m=>({
+    n:+m[1],
+    role:m[2].trim(),
+    text:m[3].replace(/\([^)]*\)/g,'').replace(/\s+/g,' ').trim()
+  }));
+
+  $('role').replaceChildren(
+    ...[...new Set(lines.map(l=>l.role))]
+    .map(r=>new Option(r,r))
+  );
+
+  status(lines.length?
+    `${lines.length} numbered lines loaded.`:
+    'No numbered dialogue found.');
+
+  $('cue').textContent='';
+}
+
+$('file').onchange=async e=>{
+  if(e.target.files[0])
+    load(await e.target.files[0].text());
+};
+
+$('load').onclick=()=>load($('raw').value);
+
+function stop(){
+  epoch++;
+  active=false;
+  playing=false;
+  previewing=false;
+  cancelAnimationFrame(frame);
+  speechSynthesis.cancel();
+
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  stream=null;
+
+  if(ctx)ctx.close().catch(()=>{});
+  ctx=null;
+
+  status('Stopped.');
+}
+
+function speak(l,done){
+  playing=true;
+  last=l;
+
+  const token=epoch,
+  u=new SpeechSynthesisUtterance(l.text);
+
+  applyVoice(u);
+
+  u.onend=u.onerror=()=>{
+    if(token!==epoch)return;
+    playing=false;
+    done();
+  };
+
+  speechSynthesis.speak(u);
+}
+
+function advance(){
+  if(!active)return;
+
+  if(i>=lines.length){
+    status('End of scene.');
+    $('cue').textContent='';
+    return;
+  }
+
+  const l=lines[i];
+  $('num').value=l.n;
+  $('cue').textContent=`${l.n}. ${l.role}: ${l.text}`;
+
+  if(l.role===$('role').value){
+    heard=false;
+    quiet=0;
+    status('Your turn — speak your line.');
+  }else{
+    status('Partner speaking…');
+    i++;
+    speak(l,advance);
+  }
+}
+
+function next(){
+  if(!active||playing||i>=lines.length)return;
+  i++;
+  advance();
+}
+
+$('next').onclick=next;
+
+$('repeat').onclick=()=>{
+  if(active&&!playing&&last)
+    speak(last,()=>{
+      heard=false;
+      quiet=0;
+      status('Your turn.');
+    });
+};
+
+function monitor(){
+  if(!active||!analyser)return;
+
+  const a=new Float32Array(analyser.fftSize);
+  analyser.getFloatTimeDomainData(a);
+
+  let rms=Math.sqrt(
+    a.reduce((s,v)=>s+v*v,0)/a.length
+  );
+
+  if(!playing&&i<lines.length&&lines[i].role===$('role').value){
+    if(rms>0.025){
+      heard=true;
+      quiet=0;
+    }else if(heard){
+      if(!quiet)quiet=performance.now();
+
+      if(performance.now()-quiet>=1000*(+$('delay').value||1.5)){
+        heard=false;
+        quiet=0;
+        next();
+      }
+    }
+  }
+
+  frame=requestAnimationFrame(monitor);
+}
+
+$('start').onclick=async()=>{
+  if(!lines.length){
+    status('Load a transcript first.');
+    return;
+  }
+
+  const n=+$('num').value;
+  stop();
+
+  i=lines.findIndex(l=>l.n===n);
+
+  if(i<0){
+    status('Line not found.');
+    return;
+  }
+
+  active=true;
+  const token=epoch;
+
+  try{
+    ctx=new(window.AudioContext||window.webkitAudioContext)();
+    await ctx.resume();
+
+    const s=await navigator.mediaDevices.getUserMedia({
+      audio:{
+        echoCancellation:true,
+        noiseSuppression:true
+      }
+    });
+
+    if(token!==epoch){
+      s.getTracks().forEach(t=>t.stop());
+      return;
+    }
+
+    stream=s;
+    analyser=ctx.createAnalyser();
+    analyser.fftSize=1024;
+    ctx.createMediaStreamSource(stream).connect(analyser);
+    monitor();
+
+  }catch(e){
+    if(token!==epoch)return;
+    alert('Microphone unavailable. Use the Next button.');
+  }
+
+  advance();
+};
+
+$('stop').onclick=stop;
+</script>
+</html>
